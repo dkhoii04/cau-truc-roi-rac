@@ -1,0 +1,4 @@
+PyQt6>=6.4.0
+PyQt6-Qt6>=6.4.0
+networkx>=3.0
+matplotlib>=3.6.0
