@@ -25,13 +25,14 @@ import math
 from pathlib import Path
 from typing import Generator, Optional
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSlot
+from PyQt6.QtCore import Qt, QTimer, pyqtSlot, QThread, pyqtSignal
 from PyQt6.QtGui import QAction, QFont, QKeySequence, QIcon, QColor
 from PyQt6.QtWidgets import (
     QFileDialog, QFrame, QHBoxLayout, QLabel,
     QMainWindow, QMessageBox, QSizePolicy,
     QSplitter, QStatusBar, QToolBar, QToolButton,
     QVBoxLayout, QWidget, QButtonGroup, QPushButton,
+    QInputDialog, QLineEdit, QProgressDialog,
 )
 
 from core.graph import Graph
@@ -351,6 +352,10 @@ class MainWindow(QMainWindow):
         act_h.triggered.connect(self._show_help)
         hm.addAction(act_h)
 
+        act_key = QAction("🔑 Cấu hình Gemini API Key...", self)
+        act_key.triggered.connect(self._configure_api_key)
+        hm.addAction(act_key)
+
         act_ab = QAction("ℹ️ Về ứng dụng", self)
         act_ab.triggered.connect(self._show_about)
         hm.addAction(act_ab)
@@ -370,6 +375,7 @@ class MainWindow(QMainWindow):
         self._control_panel.clear_requested.connect(self._clear_graph)
         self._control_panel.fit_requested.connect(self._canvas.fit_in_view)
         self._control_panel.show_repr_requested.connect(self._show_repr_overlay)
+        self._control_panel.import_image_requested.connect(self._on_import_image)
 
         self._algo_panel.run_algorithm.connect(self._on_run_algorithm)
         self._algo_panel.step_forward.connect(self._advance_step)
@@ -723,3 +729,172 @@ class MainWindow(QMainWindow):
     def _show_repr_overlay(self) -> None:
         from ui.repr_overlay import RepresentationOverlay
         self._repr_overlay = RepresentationOverlay(self, self._graph)
+
+    # ------------------------------------------------------------------
+    # AI Vision slots & handlers
+    # ------------------------------------------------------------------
+
+    def _configure_api_key(self) -> None:
+        from core.ai_vision import load_api_key, save_api_key
+        old_key = load_api_key()
+        key, ok = QInputDialog.getText(
+            self, "Cấu hình Gemini API Key",
+            "Nhập Gemini API Key của bạn (miễn phí từ Google AI Studio):\n"
+            "Chừa trống và nhấn OK để xóa key.",
+            QLineEdit.EchoMode.Normal,
+            old_key
+        )
+        if ok:
+            save_api_key(key.strip())
+            if key.strip():
+                self._set_status("Đã cập nhật Gemini API Key.")
+                QMessageBox.information(self, "Thành công", "Đã lưu Gemini API Key mới.")
+            else:
+                self._set_status("Đã xóa Gemini API Key.")
+                QMessageBox.information(self, "Đã xóa", "Đã xóa API Key thành công.")
+
+    @pyqtSlot()
+    def _on_import_image(self) -> None:
+        from core.ai_vision import load_api_key, save_api_key
+        key = load_api_key()
+        if not key:
+            key, ok = QInputDialog.getText(
+                self, "Nhập Gemini API Key",
+                "Tính năng này sử dụng Gemini API miễn phí.\n"
+                "1. Hãy truy cập: https://aistudio.google.com/app/apikey để lấy key.\n"
+                "2. Dán API Key của bạn vào đây:",
+                QLineEdit.EchoMode.Normal
+            )
+            if not ok or not key.strip():
+                return
+            key = key.strip()
+            save_api_key(key)
+
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "Chọn ảnh đồ thị", "",
+            "Hình ảnh (*.png *.jpg *.jpeg *.webp);;Tất cả các file (*)"
+        )
+        if not file_path:
+            return
+
+        progress = QProgressDialog(
+            "Đang gửi ảnh tới Gemini AI để nhận diện đồ thị...\n(Quá trình này mất khoảng 5-10 giây)",
+            None, 0, 0, self
+        )
+        progress.setWindowTitle("AI Đang Phân Tích")
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setCancelButton(None)
+        progress.show()
+
+        # Tạo thread phụ chạy ngầm tránh treo UI
+        self._ai_worker = AIVisionWorker(file_path, key)
+
+        def on_success(graph_data: dict) -> None:
+            progress.accept()
+            self._apply_ai_graph(graph_data)
+
+        def on_failure(err_msg: str) -> None:
+            progress.reject()
+            if "API_KEY_INVALID" in err_msg or "400" in err_msg or "403" in err_msg:
+                QMessageBox.warning(
+                    self, "Lỗi API Key",
+                    f"Gemini API báo lỗi xác thực. Có thể API Key không đúng hoặc đã hết hạn.\n\n"
+                    f"Chi tiết: {err_msg}\n\n"
+                    f"Hệ thống sẽ xóa API Key hiện tại để bạn có thể nhập lại."
+                )
+                save_api_key("")
+            else:
+                QMessageBox.critical(
+                    self, "Lỗi nhận dạng AI",
+                    f"Không thể nhận dạng đồ thị từ hình ảnh:\n{err_msg}"
+                )
+
+        self._ai_worker.finished.connect(on_success)
+        self._ai_worker.error.connect(on_failure)
+        self._ai_worker.start()
+
+    def _apply_ai_graph(self, data: dict) -> None:
+        try:
+            self._graph.clear()
+            self._reset_animation()
+
+            meta = data.get("metadata", {})
+            directed = meta.get("directed", False)
+            weighted = meta.get("weighted", False)
+
+            self._graph.directed = directed
+            self._graph.weighted = weighted
+
+            # Thêm các đỉnh và lấy tọa độ ước lượng
+            nodes_list = data.get("nodes", [])
+            for node_data in nodes_list:
+                label = str(node_data.get("label", "")).strip()
+                if not label:
+                    continue
+                x = float(node_data.get("x", 0.0))
+                y = float(node_data.get("y", 0.0))
+                self._graph.add_node(label, x, y)
+
+            # Nếu tất cả tọa độ đều bằng 0, thực hiện auto-layout
+            if all(n.x == 0.0 and n.y == 0.0 for n in self._graph.nodes):
+                self._auto_layout_new_nodes(0)
+
+            # Thêm các cạnh
+            edges_list = data.get("edges", [])
+            for edge_data in edges_list:
+                src = str(edge_data.get("source", "")).strip()
+                tgt = str(edge_data.get("target", "")).strip()
+                if not src or not tgt:
+                    continue
+                weight = float(edge_data.get("weight", 1.0))
+
+                # Đảm bảo các đỉnh nguồn/đích đã tồn tại
+                if not self._graph.has_node(src):
+                    self._graph.add_node(src)
+                if not self._graph.has_node(tgt):
+                    self._graph.add_node(tgt)
+
+                self._graph.add_edge(src, tgt, weight=weight)
+
+            # Cập nhật giao diện
+            self._control_panel.sync_from_graph(self._graph)
+            self._canvas.reload_from_graph()
+            self._canvas.update_graph_type(directed, weighted)
+            self._canvas.fit_in_view()
+            self._on_graph_changed()
+
+            kind = "có hướng" if directed else "vô hướng"
+            wt = "có trọng số" if weighted else "không trọng số"
+            self._set_status(f"Nhập đồ thị AI thành công: {kind}, {wt}")
+
+            QMessageBox.information(
+                self, "Thành công",
+                f"Đã dựng thành công đồ thị từ hình ảnh bằng AI!\n\n"
+                f"• Số đỉnh: {self._graph.node_count}\n"
+                f"• Số cạnh: {self._graph.edge_count}\n"
+                f"• Loại đồ thị: {'Có hướng' if directed else 'Vô hướng'}, "
+                f"{'Có trọng số' if weighted else 'Không trọng số'}"
+            )
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Lỗi phân tích đồ thị",
+                f"Không thể phân tích hoặc thêm đồ thị từ dữ liệu AI trả về:\n{str(e)}"
+            )
+
+
+class AIVisionWorker(QThread):
+    finished = pyqtSignal(dict)
+    error = pyqtSignal(str)
+
+    def __init__(self, image_path: str, api_key: str) -> None:
+        super().__init__()
+        self.image_path = image_path
+        self.api_key = api_key
+
+    def run(self) -> None:
+        try:
+            from core.ai_vision import analyze_graph_image
+            result = analyze_graph_image(self.image_path, self.api_key)
+            self.finished.emit(result)
+        except Exception as e:
+            self.error.emit(str(e))

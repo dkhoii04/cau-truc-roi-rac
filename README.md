@@ -8,11 +8,13 @@ Dự án này xây dựng một phần mềm máy tính (Desktop Application) b�
 * Ngôn ngữ lập trình: Python (>= 3.10)
 * Giao diện đồ họa (GUI): PyQt6 (sử dụng QPainter vẽ trực tiếp trên Canvas)
 * Quản lý đồ thị: NetworkX (để kiểm tra hình học và hỗ trợ một số cấu trúc thuật toán nâng cao)
+* Trí tuệ nhân tạo (AI): Sử dụng **Gemini 2.5 Flash API** (qua giao thức HTTPS thuần không cần cài đặt thêm SDK) để nhận diện đồ thị từ hình ảnh.
 
 ## Các tính năng chính
 
 ### Các tính năng cơ bản
 * Vẽ đồ thị trực quan trên Canvas: Click đúp chuột để tạo đỉnh, chọn đỉnh đầu và cuối để nối cạnh, nhấp đúp cạnh để nhập trọng số.
+* **Nhận diện đồ thị từ ảnh chụp bằng AI (Miễn phí):** Tải lên hoặc chụp ảnh đồ thị vẽ tay/vẽ máy, hệ thống tự động phân tích và chuyển đổi thành cấu trúc đồ thị hoàn chỉnh (tự động nhận diện đỉnh, cạnh, hướng, trọng số và bố trí tọa độ hợp lý).
 * Nhập dữ liệu từ bàn phím: Nhập danh sách cạnh theo cú pháp "ĐỉnhĐầu ĐỉnhCuối TrọngSố".
 * Lưu và đọc đồ thị: Hỗ trợ lưu cấu hình đồ thị hiện tại xuống file văn bản và đọc lại để hiển thị lên Canvas.
 * Duyệt đồ thị: Duyệt theo chiều rộng (BFS) và duyệt theo chiều sâu (DFS).
@@ -50,7 +52,11 @@ cd cau-truc-roi-rac
 pip install -r requirements.txt
 ```
 
-3. Chạy chương trình:
+3. Cấu hình Gemini API Key (Không bắt buộc - Chỉ khi cần dùng tính năng AI nhận diện ảnh):
+   - **Bước 1:** Truy cập [Google AI Studio](https://aistudio.google.com/app/apikey) và tạo một API Key miễn phí (Free API Key - không cần thẻ tín dụng).
+   - **Bước 2:** Chạy ứng dụng, chọn **Trợ Giúp -> 🔑 Cấu hình Gemini API Key...** trên thanh menu và dán API Key vào. Key sẽ được tự động lưu vào file `config.json` trên máy tính của bạn (được đặt trong `.gitignore` để tránh bị lộ lên GitHub).
+
+4. Chạy chương trình:
 ```bash
 python main.py
 ```

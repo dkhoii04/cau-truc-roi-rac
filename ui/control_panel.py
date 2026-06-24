@@ -28,6 +28,7 @@ class ControlPanel(QWidget):
     clear_requested = pyqtSignal()
     fit_requested = pyqtSignal()
     show_repr_requested = pyqtSignal()
+    import_image_requested = pyqtSignal()
 
     def __init__(self, graph: Graph, parent=None) -> None:
         super().__init__(parent)
@@ -180,6 +181,20 @@ class ControlPanel(QWidget):
         row.addWidget(btn_apply, 2)
         row.addWidget(btn_clear, 1)
         layout.addLayout(row)
+
+        btn_ai_image = QPushButton("📸 Nhập từ ảnh (AI)")
+        btn_ai_image.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_ai_image.setStyleSheet("""
+            QPushButton {
+                background: #8E44AD; color: white;
+                border: none; border-radius: 6px;
+                padding: 8px 12px; font-size: 11px; font-weight: bold;
+            }
+            QPushButton:hover { background: #7D3C98; }
+            QPushButton:pressed { background: #6C3483; }
+        """)
+        btn_ai_image.clicked.connect(self.import_image_requested)
+        layout.addWidget(btn_ai_image)
 
         return group
 

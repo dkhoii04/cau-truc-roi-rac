@@ -7,3 +7,4 @@ ENV/
 .idea/
 .vscode/
 *.pyc
+config.json
