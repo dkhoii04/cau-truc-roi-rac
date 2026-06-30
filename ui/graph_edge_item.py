@@ -144,10 +144,11 @@ class GraphEdgeItem(QGraphicsItem):
         angle = math.atan2(-line.dy(), line.dx())
         tip = line.p2()
         sz = ARROW_SIZE
-        p1 = tip + QPointF(math.cos(angle + math.pi / 6) * sz,
-                            -math.sin(angle + math.pi / 6) * sz)
-        p2 = tip + QPointF(math.cos(angle - math.pi / 6) * sz,
+        # Đảo ngược dấu cộng thành trừ để mũi tên hướng về phía sau mép đỉnh
+        p1 = tip - QPointF(math.cos(angle - math.pi / 6) * sz,
                             -math.sin(angle - math.pi / 6) * sz)
+        p2 = tip - QPointF(math.cos(angle + math.pi / 6) * sz,
+                            -math.sin(angle + math.pi / 6) * sz)
         style = EDGE_COLORS.get(self._state, EDGE_COLORS["default"])
         color = QColor(style["color"])
         painter.setBrush(QBrush(color))
